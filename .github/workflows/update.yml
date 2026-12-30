@@ -17,6 +17,7 @@ jobs:
       - run: python3 collect.py
         env:
           API_KEY: ${{ secrets.API_KEY }}
+          SARAMIN_KEY: ${{ secrets.SARAMIN_KEY }}
       - run: mkdir site && cp index.html data.json site/
       - uses: actions/upload-pages-artifact@v3
         with:
