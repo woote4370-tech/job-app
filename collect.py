@@ -39,7 +39,52 @@ def convert(x):
             "url": url if url.startswith("http") else "https://job.alio.go.kr"}
 
 
-def main(fetch=fetch_page):
+SARAMIN = "https://oapi.saramin.co.kr/job-search"
+# 이름에 '병원·의료원'이 있어도 종합병원이 아닐 가능성이 큰 곳은 제외
+EXCLUDE = ["요양", "한방", "한의", "치과", "동물", "의원"]
+
+
+def fetch_saramin(key, word, start):
+    q = urllib.parse.urlencode({"access-key": key, "keywords": word, "count": 110, "start": start})
+    req = urllib.request.Request(f"{SARAMIN}?{q}", headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        body = json.load(r)
+    if "jobs" not in body:
+        raise RuntimeError(f"사람인 API 오류: {body.get('code')} {body.get('message')}")
+    return body["jobs"].get("job") or [], int(body["jobs"].get("total") or 0)
+
+
+def name(d, *path):
+    for k in path:
+        d = (d or {}).get(k)
+    return d or ""
+
+
+def saramin_jobs(key, fetch=fetch_saramin):
+    found = {}
+    for word in KEYWORDS:
+        for start in range(10):   # 단어당 최대 1,100건
+            items, total = fetch(key, word, start)
+            for x in items:
+                org = name(x, "company", "detail", "name")
+                if not any(h in org for h in HOSPITAL) or any(e in org for e in EXCLUDE):
+                    continue
+                ts = x.get("expiration-timestamp")
+                job = found.setdefault(x.get("id"), {
+                    "org": org, "title": name(x, "position", "title"), "match": [],
+                    "region": name(x, "position", "location", "name").replace("&gt;", ">"),
+                    "type": name(x, "position", "job-type", "name"),
+                    "career": name(x, "position", "experience-level", "name"),
+                    "start": "",
+                    "end": datetime.fromtimestamp(int(ts), KST).strftime("%Y-%m-%d") if ts else "",
+                    "url": x.get("url") or "https://www.saramin.co.kr", "source": "사람인"})
+                job["match"].append(word)
+            if not items or (start + 1) * 110 >= total:
+                break
+    return list(found.values())
+
+
+def main(fetch=fetch_page, sfetch=fetch_saramin):
     key = urllib.parse.unquote(os.environ.get("API_KEY", "").strip())
     if not key:
         sys.exit("API_KEY가 없습니다. GitHub Secrets에 등록하세요.")
@@ -53,9 +98,16 @@ def main(fetch=fetch_page):
     if rows and not any(r.get("recrutPbancTtl") and r.get("instNm") for r in rows):
         sys.exit("응답 항목 이름이 예상과 다릅니다. 첫 항목의 이름들: " + ", ".join(rows[0]))
     jobs = [j for j in map(convert, rows) if j]
+    skey, warn = os.environ.get("SARAMIN_KEY", "").strip(), ""
+    if skey:
+        try:
+            jobs += saramin_jobs(skey, sfetch)
+        except Exception as e:   # 사람인이 실패해도 공공기관 공고는 저장
+            warn = "사람인 수집 실패"
+            print(warn, str(e).replace(skey, "***"), file=sys.stderr)
     with open("data.json", "w", encoding="utf-8") as f:
         json.dump({"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
-                   "scanned": len(rows), "jobs": jobs}, f, ensure_ascii=False)
+                   "scanned": len(rows), "warn": warn, "jobs": jobs}, f, ensure_ascii=False)
     print(f"전체 {len(rows)}건 중 {len(jobs)}건 저장")
 
 
