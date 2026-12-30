@@ -1,0 +1,48 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>내 채용공고</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:0 auto;padding:16px;background:#f5f6f8;color:#1c1e21}
+input,select{font-size:16px;padding:10px;border:1px solid #ccd;border-radius:8px;width:100%;box-sizing:border-box;margin-bottom:8px}
+.card{background:#fff;border-radius:12px;padding:14px;margin:10px 0;box-shadow:0 1px 3px #0001}
+.card a{color:inherit;font-weight:600;text-decoration:none}.meta{font-size:13px;color:#667;margin-top:6px}
+.tag{display:inline-block;font-size:12px;border-radius:6px;padding:2px 7px;margin-right:4px;background:#e3f0ff}
+.check{background:#fff1d6}.save{float:right;border:0;background:none;font-size:20px;cursor:pointer}
+</style></head><body>
+<h2>내 채용공고</h2><div class="meta" id="info">불러오는 중…</div><p></p>
+<input id="q" placeholder="기관명·제목 검색">
+<select id="kind"><option value="hit">직종 일치</option><option value="check">병원 공고 (직종 확인 필요)</option><option value="saved">찜한 공고</option><option value="">전체</option></select>
+<select id="region"><option value="">전국</option></select>
+<div id="list"></div>
+<script>
+let jobs=[],saved=[];
+try{saved=JSON.parse(localStorage.getItem('saved')||'[]')}catch(e){}
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
+const today=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Seoul'}));today.setHours(0,0,0,0);
+const dday=end=>end?Math.round((new Date(end+'T00:00:00')-today)/864e5):999;
+const id=j=>j.org+'|'+j.title+'|'+j.end;
+function draw(){
+  const q=$('q').value.trim(),k=$('kind').value,r=$('region').value;
+  const out=jobs.filter(j=>dday(j.end)>=0&&(j.org+j.title).includes(q)&&j.region.includes(r)&&
+    (k==='hit'?j.match.length:k==='check'?!j.match.length:k==='saved'?saved.includes(id(j)):true))
+    .sort((a,b)=>dday(a.end)-dday(b.end));
+  $('list').replaceChildren(...out.map(j=>{
+    const c=el('div','card'),s=el('button','save',saved.includes(id(j))?'★':'☆');
+    s.onclick=()=>{saved=saved.includes(id(j))?saved.filter(x=>x!==id(j)):[...saved,id(j)];
+      try{localStorage.setItem('saved',JSON.stringify(saved))}catch(e){}draw()};
+    const d=dday(j.end);
+    c.append(s,el('span','tag',d===999?'마감일 확인':d===0?'오늘 마감':'D-'+d),
+      ...(j.match.length?j.match.map(m=>el('span','tag',m)):[el('span','tag check','직종 확인 필요')]));
+    const a=el('a','',j.title);a.href=j.url;a.target='_blank';a.rel='noopener';
+    const p=el('div');p.append(a);
+    c.append(p,el('div','meta',[j.org,j.region,j.type,j.career,j.end&&'~'+j.end].filter(Boolean).join(' · ')));
+    return c}));
+  if(!out.length)$('list').append(el('div','card','조건에 맞는 공고가 없어요.'));
+}
+fetch('data.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{
+  jobs=d.jobs;$('info').textContent=`${d.updated} 갱신 · 공공기관 공고 ${d.scanned}건 확인`;
+  [...new Set(jobs.flatMap(j=>j.region.split(',').map(s=>s.trim())).filter(Boolean))].sort()
+    .forEach(v=>$('region').append(el('option','',v)));
+  draw()}).catch(()=>$('info').textContent='아직 데이터가 없어요. GitHub의 Actions를 실행해 주세요.');
+['q','kind','region'].forEach(i=>$(i).oninput=draw);
+</script></body></html>
