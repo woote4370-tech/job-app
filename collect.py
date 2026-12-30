@@ -1,5 +1,5 @@
 """잡알리오 공공기관 채용공고 중 보건의료정보관리사·원무 관련 공고를 data.json으로 저장"""
-import json, os, sys, urllib.parse, urllib.request
+import http.client, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 
 API = "https://apis.data.go.kr/1051000/recruitment/list"
@@ -8,11 +8,26 @@ HOSPITAL = ["병원", "의료원", "암센터"]           # 병원 공고는 직
 KST = timezone(timedelta(hours=9))
 
 
+def get_json(url, tries=5):
+    """연결이 끊기면 잠시 기다렸다가 다시 시도"""
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+    for n in range(1, tries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code < 500:
+                raise   # 인증키 오류 등은 다시 해도 같음
+            if n == tries:
+                raise
+            print(f"연결 실패({n}/{tries}), 다시 시도합니다", file=sys.stderr)
+            time.sleep(10 * n)
+
+
 def fetch_page(key, page):
     q = urllib.parse.urlencode({"serviceKey": key, "resultType": "json",
                                 "ongoingYn": "Y", "numOfRows": 100, "pageNo": page})
-    with urllib.request.urlopen(f"{API}?{q}", timeout=60) as r:
-        body = json.load(r)
+    body = get_json(f"{API}?{q}")
     if str(body.get("resultCode")) not in ("200", "00", "0"):
         raise RuntimeError(f"API 오류: {body.get('resultCode')} {body.get('resultMsg')}")
     return body.get("result") or [], int(body.get("totalCount") or 0)
@@ -46,9 +61,7 @@ EXCLUDE = ["요양", "한방", "한의", "치과", "동물", "의원"]
 
 def fetch_saramin(key, word, start):
     q = urllib.parse.urlencode({"access-key": key, "keywords": word, "count": 110, "start": start})
-    req = urllib.request.Request(f"{SARAMIN}?{q}", headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        body = json.load(r)
+    body = get_json(f"{SARAMIN}?{q}")
     if "jobs" not in body:
         raise RuntimeError(f"사람인 API 오류: {body.get('code')} {body.get('message')}")
     return body["jobs"].get("job") or [], int(body["jobs"].get("total") or 0)
