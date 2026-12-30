@@ -1,0 +1,1 @@
+{"name": "내 채용공고", "short_name": "채용공고", "start_url": ".", "display": "standalone", "background_color": "#f6efe4", "theme_color": "#2f3a36", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
