@@ -57,6 +57,10 @@ const dday=end=>end?Math.round((new Date(end+'T00:00:00')-today)/864e5):999;
 const id=j=>j.org+'|'+j.title+'|'+j.end;
 const KINDS={hit:['직종 일치',j=>j.match.length],soon:['마감 임박',j=>j.match.length&&dday(j.end)<=7],
   check:['직종 확인 필요',j=>!j.match.length],saved:['★ 찜',j=>saved.includes(id(j))],all:['전체',()=>true]};
+const REGIONS=[['서울'],['부산'],['대구'],['인천'],['광주','전남광주'],['대전'],['울산'],['세종'],['경기'],['강원'],
+  ['충북','충청북'],['충남','충청남'],['전북','전라북'],['전남','전라남'],['경북','경상북'],['경남','경상남'],['제주']];
+REGIONS.forEach(([n])=>{const o=el('option','',n);o.value=n;$('region').append(o)});
+const inRegion=(j,r)=>!r||REGIONS.find(x=>x[0]===r).some(a=>j.region.includes(a));
 const open_=()=>jobs.filter(j=>dday(j.end)>=0);
 function draw(){
   const q=$('q').value.trim(),r=$('region').value;
@@ -65,7 +69,9 @@ function draw(){
   $('nSaved').textContent=open_().filter(KINDS.saved[1]).length;
   $('chips').replaceChildren(...Object.entries(KINDS).map(([k,[label]])=>{
     const b=el('button','chip'+(k===kind?' on':''),label);b.onclick=()=>{kind=k;draw()};return b}));
-  const out=open_().filter(j=>(j.org+j.title).includes(q)&&j.region.includes(r)&&KINDS[kind][1](j))
+  for(const o of $('region').options)if(o.value)
+    o.textContent=`${o.value} (${open_().filter(j=>inRegion(j,o.value)&&KINDS[kind][1](j)).length})`;
+  const out=open_().filter(j=>(j.org+j.title).includes(q)&&inRegion(j,r)&&KINDS[kind][1](j))
     .sort((a,b)=>dday(a.end)-dday(b.end));
   $('list').replaceChildren(...out.map(j=>{
     const c=el('article','card'),d=dday(j.end),on=saved.includes(id(j));
@@ -84,7 +90,5 @@ document.querySelectorAll('.stat').forEach(b=>b.onclick=()=>{kind=b.dataset.k;dr
 ['q','region'].forEach(i=>$(i).oninput=draw);
 fetch('data.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{
   jobs=d.jobs;$('info').textContent=`${d.updated} 갱신 · 공공기관 공고 ${d.scanned}건 확인${d.warn?' · '+d.warn:''}`;
-  [...new Set(jobs.flatMap(j=>j.region.split(',').map(s=>s.trim())).filter(Boolean))].sort()
-    .forEach(v=>$('region').append(el('option','',v)));
   draw()}).catch(()=>$('info').textContent='아직 데이터가 없어요. GitHub의 Actions를 실행해 주세요.');
 </script></body></html>
